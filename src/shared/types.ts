@@ -35,18 +35,21 @@ export const HOTKEYS = {
   TOGGLE_WINDOW: 'CommandOrControl+Shift+Space',
   READ_SCREEN: 'CommandOrControl+Shift+S',
   TOGGLE_MIC: 'CommandOrControl+Shift+M',
+  PRIVACY_LOCK: 'CommandOrControl+Shift+P',
 } as const;
 
 export const HOTKEY_LABELS = {
   toggle: 'Ctrl+Shift+Space',
   screen: 'Ctrl+Shift+S',
   mic: 'Ctrl+Shift+M',
+  privacy: 'Ctrl+Shift+P',
 } as const;
 
 export interface HotkeyStatus {
   toggle: boolean;
   screen: boolean;
   mic: boolean;
+  privacy: boolean;
 }
 
 export interface SafeSettings {
@@ -56,6 +59,15 @@ export interface SafeSettings {
   encryptionAvailable: boolean;
   backgroundMaterial: 'acrylic' | 'mica';
   hotkeys: HotkeyStatus;
+  captureProtection: CaptureProtectionState;
+  privacyLocked: boolean;
+}
+
+export interface CaptureProtectionState {
+  enabled: boolean;
+  applied: boolean;
+  support: 'supported' | 'limited' | 'unsupported' | 'unknown';
+  error?: string;
 }
 
 export interface UpdateSettingsPayload {
@@ -63,6 +75,7 @@ export interface UpdateSettingsPayload {
   clearApiKey?: boolean;
   model?: string;
   backgroundMaterial?: 'acrylic' | 'mica';
+  captureProtection?: boolean;
 }
 
 export interface ScreenshotResult {
@@ -132,7 +145,7 @@ export interface StreamErrorEvent {
   error: AppError;
 }
 
-export type WindowAction = 'hide' | 'minimize' | 'pin-toggle' | 'quit';
+export type WindowAction = 'hide' | 'minimize' | 'pin-toggle' | 'privacy-lock' | 'privacy-unlock' | 'quit';
 
 export interface OverlayAPI {
   // Window & app status
@@ -159,4 +172,5 @@ export interface OverlayAPI {
   onOpenSettings: (cb: () => void) => () => void;
   onStatusChanged: (cb: (status: AppStatus) => void) => () => void;
   onWindowVisibility: (cb: (visible: boolean) => void) => () => void;
+  onPrivacyLockChanged: (cb: (locked: boolean) => void) => () => void;
 }

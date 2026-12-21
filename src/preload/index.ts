@@ -93,6 +93,8 @@ const api: OverlayAPI = {
 
   onWindowVisibility: (cb: (visible: boolean) => void) =>
     subscribe<boolean>('window:visibility', cb),
+  onPrivacyLockChanged: (cb: (locked: boolean) => void) =>
+    subscribe<boolean>('privacy:locked', cb),
 };
 
 contextBridge.exposeInMainWorld('overlayAPI', api);

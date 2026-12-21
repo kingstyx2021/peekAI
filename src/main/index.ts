@@ -6,9 +6,10 @@ import {
   WindowAction,
 } from '../shared/types';
 import { cancelAllGeminiStreams, cancelGeminiStream, streamGeminiResponse } from './gemini';
+import { applyCaptureProtection } from './captureProtection';
 import { registerGlobalHotkeys, unregisterGlobalHotkeys } from './hotkeys';
 import { captureActiveMonitor } from './screenCapture';
-import { getSafeSettings, setHotkeyStatus, updateSettings } from './secretStore';
+import { getCaptureProtectionEnabled, getPrivacyLocked, getSafeSettings, setHotkeyStatus, updateSettings } from './secretStore';
 import { createTray, destroyTray, updateTrayState } from './tray';
 import {
   applyBackgroundMaterial,
@@ -16,6 +17,7 @@ import {
   getMainWindow,
   hideOverlayWindow,
   setAppQuitting,
+  setOverlayPrivacyLocked,
   showOverlayWindow,
   toggleOverlayWindow,
   toggleWindowPin,
@@ -30,6 +32,8 @@ if (!gotLock) {
 
 let currentVisible = true;
 let currentStatus: AppStatus = 'idle';
+let readScreenBusy = false;
+let privacyRevision = 0;
 
 function broadcastStatus(status: AppStatus): void {
   currentStatus = status;
@@ -41,8 +45,23 @@ function broadcastStatus(status: AppStatus): void {
 }
 
 async function runReadScreenFlow(sendToRendererEvent: boolean) {
+  if (getPrivacyLocked() || readScreenBusy) {
+    return { ok: false as const, error: { code: 'capture_error' as const, message: getPrivacyLocked() ? 'PeekAI is privacy-locked. Unlock it before capturing.' : 'A screen capture is already in progress.' } };
+  }
+  readScreenBusy = true;
+  const revision = privacyRevision;
   broadcastStatus('capturing');
-  const result = await withOverlayHidden(() => captureActiveMonitor());
+  let result: Awaited<ReturnType<typeof captureActiveMonitor>>;
+  try {
+    result = await withOverlayHidden(() => captureActiveMonitor());
+  } catch (error) {
+    result = { ok: false, error: { code: 'capture_error', message: error instanceof Error ? error.message : 'Screen capture failed.' } };
+  } finally {
+    readScreenBusy = false;
+  }
+  if (getPrivacyLocked() || privacyRevision !== revision) {
+    return { ok: false as const, error: { code: 'capture_error' as const, message: 'Capture discarded because PeekAI was privacy-locked.' } };
+  }
   broadcastStatus(result.ok ? 'idle' : 'error');
 
   if (sendToRendererEvent) {
@@ -52,6 +71,31 @@ async function runReadScreenFlow(sendToRendererEvent: boolean) {
     }
   }
   return result;
+}
+
+function applyPrivacyLock(locked: boolean): boolean {
+  if (locked) privacyRevision++;
+  try {
+    setOverlayPrivacyLocked(locked);
+  } finally {
+    const active = getPrivacyLocked();
+    if (active) {
+      cancelAllGeminiStreams();
+      broadcastStatus('idle');
+    }
+    const win = getMainWindow();
+    win?.webContents.send('privacy:locked', active);
+    updateTrayState(Boolean(win?.isVisible()));
+  }
+  return getPrivacyLocked();
+}
+
+function togglePrivacyLock(): void {
+  try {
+    applyPrivacyLock(!getPrivacyLocked());
+  } catch {
+    console.error('PeekAI could not persist the privacy lock preference.');
+  }
 }
 
 function triggerOpenSettings(): void {
@@ -85,6 +129,9 @@ function registerIpcHandlers(): void {
         return true;
       case 'pin-toggle':
         return toggleWindowPin();
+      case 'privacy-lock':
+      case 'privacy-unlock':
+        return applyPrivacyLock(action === 'privacy-lock');
       case 'quit':
         setAppQuitting(true);
         app.quit();
@@ -97,11 +144,13 @@ function registerIpcHandlers(): void {
   ipcMain.handle('settings:get', () => getSafeSettings());
 
   ipcMain.handle('settings:update', (_event, payload: UpdateSettingsPayload) => {
-    const updated = updateSettings(payload);
+    updateSettings(payload);
+    const win = getMainWindow();
+    if (win) applyCaptureProtection(win, getCaptureProtectionEnabled());
     if (payload.backgroundMaterial) {
       applyBackgroundMaterial(payload.backgroundMaterial);
     }
-    return updated;
+    return getSafeSettings();
   });
 
   ipcMain.handle('shell:open-external', async (_event, url: string) => {
@@ -123,6 +172,10 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('gemini:stream', async (event, req: StreamRequest) => {
     const sender = event.sender;
+    if (getPrivacyLocked()) {
+      sender.send('gemini:error', { requestId: req.requestId, error: { code: 'bad_request', message: 'PeekAI is privacy-locked. Unlock it before sending.' } });
+      return;
+    }
     broadcastStatus('streaming');
 
     await streamGeminiResponse(req, {
@@ -159,6 +212,8 @@ app.on('second-instance', () => {
 app.whenReady().then(() => {
   if (!gotLock) return;
 
+  if (process.platform === 'darwin') app.setActivationPolicy('accessory');
+
   registerIpcHandlers();
 
   createOverlayWindow((visible) => {
@@ -176,6 +231,7 @@ app.whenReady().then(() => {
       void runReadScreenFlow(true);
     },
     onToggleMic: triggerToggleMic,
+    onTogglePrivacyLock: togglePrivacyLock,
   });
   setHotkeyStatus(hotkeys);
 
@@ -185,6 +241,7 @@ app.whenReady().then(() => {
       void runReadScreenFlow(true);
     },
     onOpenSettings: triggerOpenSettings,
+    onTogglePrivacyLock: togglePrivacyLock,
     onQuit: () => {
       setAppQuitting(true);
       app.quit();

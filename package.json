@@ -6,6 +6,8 @@
   "author": "PeekAI",
   "license": "MIT",
   "scripts": {
+    "test": "npm run build && node --test tests/audio-privacy.test.cjs tests/capture-protection.test.cjs tests/window-privacy.test.cjs",
+    "test:desktop": "npm run build && node scripts/test-capture-protection.mjs",
     "build:main": "tsc -p tsconfig.main.json",
     "build:renderer": "vite build",
     "build": "npm run build:main && npm run build:renderer",

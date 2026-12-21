@@ -1,6 +1,7 @@
 import { app, BrowserWindow, screen, session } from 'electron';
 import path from 'node:path';
-import { getBackgroundMaterial } from './secretStore';
+import { getBackgroundMaterial, getCaptureProtectionEnabled, getPrivacyLocked, setPrivacyLocked } from './secretStore';
+import { applyCaptureProtection } from './captureProtection';
 
 const isDev = process.env.NODE_ENV === 'development' || Boolean(process.env.VITE_DEV_SERVER_URL);
 
@@ -8,6 +9,8 @@ let mainWindow: BrowserWindow | null = null;
 let isPinned = true;
 let isQuitting = false;
 let permissionsConfigured = false;
+let visibilityRevision = 0;
+let captureInProgress = false;
 
 export function setAppQuitting(value: boolean): void {
   isQuitting = value;
@@ -118,7 +121,8 @@ export function createOverlayWindow(onVisibilityChange: (visible: boolean) => vo
     fullscreenable: false,
     skipTaskbar: true,
     alwaysOnTop: true,
-    hasShadow: true,
+    hasShadow: false,
+    hiddenInMissionControl: true,
     roundedCorners: true,
     backgroundColor: '#00000000',
     ...(process.platform === 'win32' ? { backgroundMaterial: material } : {}),
@@ -132,6 +136,11 @@ export function createOverlayWindow(onVisibilityChange: (visible: boolean) => vo
     },
   });
 
+  applyCaptureProtection(win, getCaptureProtectionEnabled());
+  if (process.platform === 'darwin') {
+    win.excludedFromShownWindowsMenu = true;
+  }
+
   // Ensure floating always-on-top level
   win.setAlwaysOnTop(true, 'floating');
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
@@ -143,11 +152,16 @@ export function createOverlayWindow(onVisibilityChange: (visible: boolean) => vo
   win.on('close', (event) => {
     if (!isQuitting) {
       event.preventDefault();
-      win.hide();
+      hideOverlayWindow();
     }
   });
 
   win.on('show', () => {
+    if (getPrivacyLocked() || captureInProgress) {
+      win.hide();
+      return;
+    }
+    applyCaptureProtection(win, getCaptureProtectionEnabled());
     win.setAlwaysOnTop(isPinned, isPinned ? 'floating' : 'normal');
     onVisibilityChange(true);
   });
@@ -157,8 +171,7 @@ export function createOverlayWindow(onVisibilityChange: (visible: boolean) => vo
   });
 
   win.once('ready-to-show', () => {
-    win.show();
-    win.focus();
+    showOverlayWindow();
   });
 
   if (process.env.VITE_DEV_SERVER_URL) {
@@ -173,7 +186,8 @@ export function createOverlayWindow(onVisibilityChange: (visible: boolean) => vo
 
 export function showOverlayWindow(): BrowserWindow | null {
   const win = getMainWindow();
-  if (!win) return null;
+  if (!win || getPrivacyLocked() || captureInProgress) return null;
+  applyCaptureProtection(win, getCaptureProtectionEnabled());
   if (win.isMinimized()) win.restore();
   win.show();
   win.setAlwaysOnTop(isPinned, isPinned ? 'floating' : 'normal');
@@ -182,10 +196,17 @@ export function showOverlayWindow(): BrowserWindow | null {
 }
 
 export function hideOverlayWindow(): void {
+  visibilityRevision++;
   const win = getMainWindow();
   if (win && win.isVisible()) {
     win.hide();
   }
+}
+
+export function setOverlayPrivacyLocked(locked: boolean): void {
+  hideOverlayWindow();
+  setPrivacyLocked(locked);
+  if (!locked) showOverlayWindow();
 }
 
 export function toggleOverlayWindow(): void {
@@ -203,22 +224,24 @@ function delay(ms: number): Promise<void> {
 }
 
 export async function withOverlayHidden<T>(fn: () => Promise<T>): Promise<T> {
+  if (getPrivacyLocked()) throw new Error('PeekAI is privacy-locked. Unlock it before capturing.');
+  if (captureInProgress) throw new Error('A screen capture is already in progress.');
   const win = getMainWindow();
   const wasVisible = Boolean(win && win.isVisible());
-
-  if (win && wasVisible) {
-    win.hide();
-    // Wait for Windows DWM compositor to finish removing the overlay from the screen buffer
-    await delay(180);
-  }
+  const revision = visibilityRevision;
+  captureInProgress = true;
 
   try {
+    if (win && wasVisible) {
+      win.hide();
+      // Let the compositor remove the overlay before reading the display.
+      await delay(180);
+    }
     return await fn();
   } finally {
-    if (win && !win.isDestroyed()) {
-      win.show();
-      win.setAlwaysOnTop(isPinned, isPinned ? 'floating' : 'normal');
-      win.focus();
+    captureInProgress = false;
+    if (wasVisible && visibilityRevision === revision && !getPrivacyLocked()) {
+      showOverlayWindow();
     }
   }
 }

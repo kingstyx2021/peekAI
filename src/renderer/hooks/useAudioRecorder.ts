@@ -86,6 +86,7 @@ export function useAudioRecorder(onError: (error: AppError) => void): UseAudioRe
   const startedAtRef = useRef<number>(0);
   const timerRef = useRef<number | null>(null);
   const cancelledRef = useRef(false);
+  const recordingGenerationRef = useRef(0);
 
   const cleanupStream = useCallback(() => {
     if (timerRef.current !== null) {
@@ -103,6 +104,7 @@ export function useAudioRecorder(onError: (error: AppError) => void): UseAudioRe
 
   useEffect(() => {
     return () => {
+      recordingGenerationRef.current++;
       cancelledRef.current = true;
       if (recorderRef.current && recorderRef.current.state !== 'inactive') {
         try {
@@ -128,6 +130,7 @@ export function useAudioRecorder(onError: (error: AppError) => void): UseAudioRe
       return false;
     }
 
+    const generation = ++recordingGenerationRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -136,6 +139,11 @@ export function useAudioRecorder(onError: (error: AppError) => void): UseAudioRe
           autoGainControl: true,
         },
       });
+
+      if (generation !== recordingGenerationRef.current) {
+        for (const track of stream.getTracks()) track.stop();
+        return false;
+      }
 
       streamRef.current = stream;
       chunksRef.current = [];
@@ -175,6 +183,7 @@ export function useAudioRecorder(onError: (error: AppError) => void): UseAudioRe
       recorder.start(200);
       return true;
     } catch (err) {
+      if (generation !== recordingGenerationRef.current) return false;
       cleanupStream();
       setIsRecording(false);
       setElapsedMs(0);
@@ -243,6 +252,7 @@ export function useAudioRecorder(onError: (error: AppError) => void): UseAudioRe
   }, [cleanupStream, onError]);
 
   const cancelRecording = useCallback(() => {
+    recordingGenerationRef.current++;
     cancelledRef.current = true;
     const recorder = recorderRef.current;
     if (recorder && recorder.state !== 'inactive') {

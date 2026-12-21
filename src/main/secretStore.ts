@@ -2,21 +2,26 @@ import { app, safeStorage } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AVAILABLE_MODELS, DEFAULT_MODEL, HotkeyStatus, SafeSettings, UpdateSettingsPayload } from '../shared/types';
+import { getCaptureProtectionState } from './captureProtection';
 
 interface StoredConfig {
   encryptedApiKey?: string; // base64 of safeStorage DPAPI buffer
   model: string;
   backgroundMaterial: 'acrylic' | 'mica';
+  captureProtection: boolean;
+  privacyLocked: boolean;
 }
 
 const DEFAULT_CONFIG: StoredConfig = {
   model: DEFAULT_MODEL,
   backgroundMaterial: 'acrylic',
+  captureProtection: true,
+  privacyLocked: false,
 };
 
 let inMemoryApiKey: string | null = null;
 let cachedConfig: StoredConfig | null = null;
-let hotkeyStatus: HotkeyStatus = { toggle: false, screen: false, mic: false };
+let hotkeyStatus: HotkeyStatus = { toggle: false, screen: false, mic: false, privacy: false };
 
 function getConfigPath(): string {
   return path.join(app.getPath('userData'), 'settings.json');
@@ -46,6 +51,8 @@ function loadConfig(): StoredConfig {
       encryptedApiKey: typeof parsed.encryptedApiKey === 'string' ? parsed.encryptedApiKey : undefined,
       model,
       backgroundMaterial,
+      captureProtection: parsed.captureProtection !== false,
+      privacyLocked: parsed.privacyLocked === true,
     };
     return cachedConfig;
   } catch {
@@ -115,6 +122,20 @@ export function getBackgroundMaterial(): 'acrylic' | 'mica' {
   return config.backgroundMaterial;
 }
 
+export function getCaptureProtectionEnabled(): boolean {
+  return loadConfig().captureProtection;
+}
+
+export function getPrivacyLocked(): boolean {
+  return loadConfig().privacyLocked;
+}
+
+export function setPrivacyLocked(locked: boolean): void {
+  const next = { ...loadConfig(), privacyLocked: locked };
+  if (locked) cachedConfig = next;
+  saveConfig(next);
+}
+
 export function getSafeSettings(): SafeSettings {
   const config = loadConfig();
   const key = getDecryptedApiKey();
@@ -127,10 +148,18 @@ export function getSafeSettings(): SafeSettings {
     encryptionAvailable,
     backgroundMaterial: config.backgroundMaterial,
     hotkeys: hotkeyStatus,
+    captureProtection: getCaptureProtectionState(),
+    privacyLocked: getPrivacyLocked(),
   };
 }
 
 export function updateSettings(payload: UpdateSettingsPayload): SafeSettings {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new TypeError('Settings must be an object.');
+  }
+  if (payload.captureProtection !== undefined && typeof payload.captureProtection !== 'boolean') {
+    throw new TypeError('Capture exclusion must be on or off.');
+  }
   const current = { ...loadConfig() };
 
   if (payload.clearApiKey) {
@@ -160,6 +189,10 @@ export function updateSettings(payload: UpdateSettingsPayload): SafeSettings {
 
   if (payload.backgroundMaterial === 'acrylic' || payload.backgroundMaterial === 'mica') {
     current.backgroundMaterial = payload.backgroundMaterial;
+  }
+
+  if (typeof payload.captureProtection === 'boolean') {
+    current.captureProtection = payload.captureProtection;
   }
 
   saveConfig(current);

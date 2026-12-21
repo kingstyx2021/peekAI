@@ -22,7 +22,9 @@ const DEFAULT_SETTINGS: SafeSettings = {
   model: DEFAULT_MODEL,
   encryptionAvailable: true,
   backgroundMaterial: 'acrylic',
-  hotkeys: { toggle: false, screen: false, mic: false },
+  hotkeys: { toggle: false, screen: false, mic: false, privacy: false },
+  captureProtection: { enabled: true, applied: false, support: 'unknown' },
+  privacyLocked: false,
 };
 
 function makeId(prefix: string): string {
@@ -316,6 +318,20 @@ export function App() {
       setStatus(next);
     });
 
+    const offVisibility = window.overlayAPI.onWindowVisibility((visible) => {
+      if (visible) {
+        void window.overlayAPI.getSettings().then(setSettings).catch(() => {
+          setError({ code: 'storage_error', message: 'Could not refresh settings. Reopen Settings to check capture privacy.' });
+        });
+      }
+    });
+    const offPrivacyLock = window.overlayAPI.onPrivacyLockChanged((locked) => {
+      if (locked) {
+        recorder.cancelRecording();
+        setStatus('idle');
+      }
+    });
+
     return () => {
       mounted = false;
       offChunk();
@@ -325,6 +341,8 @@ export function App() {
       offToggleMic();
       offOpenSettings();
       offStatus();
+      offVisibility();
+      offPrivacyLock();
     };
   }, []);
 
@@ -337,6 +355,14 @@ export function App() {
     void window.overlayAPI.windowAction('hide');
   };
 
+  const handlePrivacyLock = async () => {
+    try {
+      await window.overlayAPI.windowAction('privacy-lock');
+    } catch {
+      setError({ code: 'storage_error', message: 'PeekAI is hidden, but could not save the privacy lock. Check Settings before restarting.' });
+    }
+  };
+
   return (
     <div className="overlay-shell">
       <TitleBar
@@ -345,6 +371,8 @@ export function App() {
         isPinned={isPinned}
         canClear={messages.length > 0 || screenshot !== null || audio !== null}
         modelName={settings.model}
+        captureProtection={settings.captureProtection}
+        onOpenPrivacy={() => setActiveView('settings')}
         onToggleSettings={() => {
           setActiveView((v) => (v === 'chat' ? 'settings' : 'chat'));
           void window.overlayAPI.getSettings().then(setSettings);
@@ -373,7 +401,7 @@ export function App() {
 
       <main className="overlay-main">
         {activeView === 'settings' ? (
-          <SettingsView settings={settings} onSave={handleSaveSettings} />
+          <SettingsView settings={settings} onSave={handleSaveSettings} onHide={handleHide} onPrivacyLock={() => void handlePrivacyLock()} />
         ) : (
           <>
             <ChatView

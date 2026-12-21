@@ -2,12 +2,14 @@ import { app, Menu, nativeImage, Tray } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AppStatus, HOTKEY_LABELS } from '../shared/types';
+import { getPrivacyLocked } from './secretStore';
 
 export interface TrayCallbacks {
   onToggleWindow: () => void;
   onReadScreen: () => void;
   onOpenSettings: () => void;
   onQuit: () => void;
+  onTogglePrivacyLock: () => void;
 }
 
 let tray: Tray | null = null;
@@ -82,6 +84,7 @@ const STATUS_LABEL: Record<AppStatus, string> = {
 
 function rebuildMenu(callbacks: TrayCallbacks): void {
   if (!tray) return;
+  const locked = getPrivacyLocked();
 
   const menu = Menu.buildFromTemplate([
     {
@@ -90,18 +93,26 @@ function rebuildMenu(callbacks: TrayCallbacks): void {
     },
     { type: 'separator' },
     {
+      label: locked ? 'Unlock PeekAI' : 'Lock and Hide PeekAI',
+      accelerator: HOTKEY_LABELS.privacy,
+      click: callbacks.onTogglePrivacyLock,
+    },
+    {
       label: `${currentVisible ? 'Hide' : 'Show'} Overlay`,
       accelerator: HOTKEY_LABELS.toggle,
       click: callbacks.onToggleWindow,
+      enabled: !locked,
     },
     {
       label: 'Read Screen',
       accelerator: HOTKEY_LABELS.screen,
       click: callbacks.onReadScreen,
+      enabled: !locked,
     },
     {
       label: 'Settings',
       click: callbacks.onOpenSettings,
+      enabled: !locked,
     },
     { type: 'separator' },
     {
@@ -111,7 +122,7 @@ function rebuildMenu(callbacks: TrayCallbacks): void {
   ]);
 
   tray.setContextMenu(menu);
-  tray.setToolTip(`PeekAI Overlay (${STATUS_LABEL[currentStatus]})`);
+  tray.setToolTip(locked ? 'PeekAI — privacy locked' : `PeekAI Overlay (${STATUS_LABEL[currentStatus]})`);
 }
 
 let savedCallbacks: TrayCallbacks | null = null;

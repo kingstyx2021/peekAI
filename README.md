@@ -5,6 +5,8 @@ Always-on-top Windows 11 AI assistant overlay built with **Electron + TypeScript
 ## Features
 
 - **Native Windows 11 Glass Overlay**: Frameless, `alwaysOnTop` (`floating` level), `skipTaskbar: true`, draggable, resizable, with Windows 11 native Acrylic / Mica (`backgroundMaterial`) + CSS backdrop blur and rounded corners.
+- **Capture privacy**: Native capture exclusion is enabled by default. A title-bar shield reports applied state and platform limits. Windows exclusion depends on the capture path; modern macOS capture tools can still see protected windows. [Details and verification limits](docs/capture-privacy.md).
+- **Privacy lock**: Lock and hide from Settings, the tray, or `Ctrl+Shift+P` (`Cmd+Shift+P` on Mac). The lock survives restart and blocks captures, new AI requests, and ordinary show actions. Active recording/generation is cancelled. Unlock explicitly from the tray or privacy shortcut.
 - **System Tray & Global Hotkeys**:
   - `Ctrl+Shift+Space`: Toggle Show / Hide
   - `Ctrl+Shift+S`: **Read Screen** — briefly hides overlay, captures cursor's active monitor via `desktopCapturer` (`screen.getCursorScreenPoint()` + `screen.getDisplayNearestPoint()`), restores overlay, and sends JPEG `inline_data` + prompt to Gemini.
@@ -25,6 +27,7 @@ npm run dev
 
 ```powershell
 npm run typecheck
+npm test               # Headless checks: no windows, recording permissions or app launches
 npm run build
 npm run dist:win        # Both NSIS installer & portable .exe
 npm run dist:nsis       # NSIS installer only
@@ -32,6 +35,8 @@ npm run dist:portable   # Portable .exe only
 ```
 
 Packaged outputs are written to `release/`.
+
+`npm test` builds the app and runs Node-only unit/contract tests. Windows/macOS behavior is simulated against the production main/preload code; this does not establish third-party capture compatibility. A Windows/macOS CI workflow is provided but has not been run remotely. `npm run test:desktop` is a separate, opt-in native Electron test and is not part of the default checks.
 
 ## Microphone Permissions on Windows 11
 

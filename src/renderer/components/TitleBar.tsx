@@ -1,5 +1,6 @@
-import { Pin, PinOff, Settings, Trash2, X, ArrowLeft } from 'lucide-react';
-import type { AppStatus } from '../../shared/types';
+import { Pin, PinOff, Settings, Trash2, X, ArrowLeft, ShieldCheck, ShieldAlert, ShieldOff } from 'lucide-react';
+import type { AppStatus, CaptureProtectionState } from '../../shared/types';
+import { describeCaptureProtection } from '../../shared/captureProtection';
 
 interface TitleBarProps {
   status: AppStatus;
@@ -7,6 +8,8 @@ interface TitleBarProps {
   isPinned: boolean;
   canClear: boolean;
   modelName: string;
+  captureProtection: CaptureProtectionState;
+  onOpenPrivacy: () => void;
   onToggleSettings: () => void;
   onClear: () => void;
   onTogglePin: () => void;
@@ -27,12 +30,16 @@ export function TitleBar({
   isPinned,
   canClear,
   modelName,
+  captureProtection,
+  onOpenPrivacy,
   onToggleSettings,
   onClear,
   onTogglePin,
   onHide,
 }: TitleBarProps) {
   const meta = STATUS_META[status];
+  const privacy = describeCaptureProtection(captureProtection);
+  const PrivacyIcon = privacy.tone === 'ok' ? ShieldCheck : privacy.tone === 'warn' ? ShieldAlert : ShieldOff;
 
   return (
     <header className="titlebar">
@@ -46,6 +53,15 @@ export function TitleBar({
       </div>
 
       <div className="titlebar-actions">
+        <button
+          type="button"
+          className={`icon-btn capture-privacy is-${privacy.tone}`}
+          onClick={onOpenPrivacy}
+          title={`${privacy.label}. ${privacy.detail}`}
+          aria-label={privacy.label}
+        >
+          <PrivacyIcon size={14} />
+        </button>
         {activeView === 'chat' ? (
           <>
             <span className="model-chip" title={`Active model: ${modelName}`}>

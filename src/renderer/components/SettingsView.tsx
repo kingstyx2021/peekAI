@@ -6,19 +6,25 @@ import {
   type SafeSettings,
   type UpdateSettingsPayload,
 } from '../../shared/types';
+import { describeCaptureProtection } from '../../shared/captureProtection';
 
 interface SettingsViewProps {
   settings: SafeSettings;
   onSave: (payload: UpdateSettingsPayload) => Promise<void>;
+  onHide: () => void;
+  onPrivacyLock: () => void;
 }
 
-export function SettingsView({ settings, onSave }: SettingsViewProps) {
+export function SettingsView({ settings, onSave, onHide, onPrivacyLock }: SettingsViewProps) {
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [selectedModel, setSelectedModel] = useState(settings.model);
   const [material, setMaterial] = useState<'acrylic' | 'mica'>(settings.backgroundMaterial);
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
+  const [captureProtection, setCaptureProtection] = useState(settings.captureProtection.enabled);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const privacy = describeCaptureProtection(settings.captureProtection);
 
   const isPresetModel = AVAILABLE_MODELS.some((m) => m.id === selectedModel);
 
@@ -29,10 +35,13 @@ export function SettingsView({ settings, onSave }: SettingsViewProps) {
 
   const handleSave = async () => {
     setSaving(true);
+    setSaveError(null);
+    setSavedFlash(false);
     try {
       const payload: UpdateSettingsPayload = {
         model: selectedModel.trim() || AVAILABLE_MODELS[0].id,
         backgroundMaterial: material,
+        captureProtection,
       };
       if (apiKeyInput.trim().length > 0) {
         payload.apiKey = apiKeyInput.trim();
@@ -40,6 +49,8 @@ export function SettingsView({ settings, onSave }: SettingsViewProps) {
       await onSave(payload);
       setApiKeyInput('');
       flashSaved();
+    } catch {
+      setSaveError('Settings could not be saved. Check that your settings folder is writable and try again.');
     } finally {
       setSaving(false);
     }
@@ -47,10 +58,13 @@ export function SettingsView({ settings, onSave }: SettingsViewProps) {
 
   const handleClearKey = async () => {
     setSaving(true);
+    setSaveError(null);
     try {
       await onSave({ clearApiKey: true });
       setApiKeyInput('');
       flashSaved();
+    } catch {
+      setSaveError('The key could not be removed. Try again before closing PeekAI.');
     } finally {
       setSaving(false);
     }
@@ -58,6 +72,30 @@ export function SettingsView({ settings, onSave }: SettingsViewProps) {
 
   return (
     <div className="settings-scroll">
+      <section className="settings-section" aria-labelledby="capture-heading">
+        <div className="section-header">
+          <ShieldCheck size={14} />
+          <h3 id="capture-heading">Screen sharing privacy</h3>
+        </div>
+        <div className="capture-setting-row">
+          <span id="capture-label">Exclude PeekAI from capture</span>
+          <button type="button" role="switch" aria-checked={captureProtection}
+            aria-labelledby="capture-label" aria-describedby="capture-detail"
+            className={`privacy-switch ${captureProtection ? 'is-on' : ''}`}
+            disabled={saving || settings.captureProtection.support === 'unsupported'}
+            onClick={() => setCaptureProtection((value) => !value)}>
+            <span />
+          </button>
+        </div>
+        <p className={`capture-state is-${privacy.tone}`} role="status">{privacy.label}</p>
+        <p id="capture-detail" className="field-hint">{privacy.detail}</p>
+        {captureProtection !== settings.captureProtection.enabled && <p className="field-hint">Save Settings to apply this change.</p>}
+        <button type="button" className="privacy-hide-btn" onClick={onHide}><EyeOff size={13} /> Hide PeekAI now</button>
+        <button type="button" className="privacy-hide-btn" onClick={onPrivacyLock}><ShieldCheck size={13} /> Lock and hide</button>
+        <p className="field-hint">Privacy lock blocks screen capture, ordinary show shortcuts and automatic reopening, including after restart. Unlock from the tray or with {HOTKEY_LABELS.privacy}.</p>
+        {!settings.hotkeys.privacy && <p className="capture-state is-warn">Privacy shortcut unavailable. Use Unlock PeekAI in the tray.</p>}
+        <p className="field-hint">This setting does not hide the tray icon or menus.</p>
+      </section>
       <section className="settings-section">
         <div className="section-header">
           <KeyRound size={14} />
@@ -211,6 +249,7 @@ export function SettingsView({ settings, onSave }: SettingsViewProps) {
       </section>
 
       <div className="settings-footer">
+        {saveError && <p className="settings-save-error" role="alert">{saveError}</p>}
         <button
           type="button"
           className="primary-save-btn"
