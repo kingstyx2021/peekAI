@@ -39,7 +39,7 @@ No Electron binary, Zoom, Teams, browser, OBS, screen-recording permission, webc
 
 These are code-contract tests. Simulating Windows and macOS branches on this Mac does not test either OS compositor, and the suite cannot observe the output of a separately running sharing or recording application.
 
-The GitHub Actions workflow runs these same headless checks on Windows and macOS runners. It is prepared locally; no remote workflow run is claimed. Actions are pinned to the reviewed v7 commit SHAs. The separate `npm run test:desktop` command opens native Electron test windows and is opt-in; it was not run after the user's instruction to avoid loading apps or computer use.
+The GitHub Actions workflow runs these same headless checks on Windows and macOS runners for pushes and pull requests. Consult [GitHub Actions](https://github.com/kingstyx2021/peekAI/actions) for each commit's results. Actions are pinned to the reviewed v7 commit SHAs. The separate `npm run test:desktop` command opens native Electron test windows and is opt-in; it was not run after the user's instruction to avoid loading apps or computer use.
 
 ## Compatibility status
 

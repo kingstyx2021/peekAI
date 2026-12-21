@@ -36,7 +36,7 @@ npm run dist:portable   # Portable .exe only
 
 Packaged outputs are written to `release/`.
 
-`npm test` builds the app and runs Node-only unit/contract tests. Windows/macOS behavior is simulated against the production main/preload code; this does not establish third-party capture compatibility. A Windows/macOS CI workflow is provided but has not been run remotely. `npm run test:desktop` is a separate, opt-in native Electron test and is not part of the default checks.
+`npm test` builds the app and runs Node-only unit/contract tests. Windows/macOS behavior is simulated against the production main/preload code; this does not establish third-party capture compatibility. The Windows/macOS CI workflow runs these checks on pushes and pull requests; results are available in [GitHub Actions](https://github.com/kingstyx2021/peekAI/actions). `npm run test:desktop` is a separate, opt-in native Electron test and is not part of the default checks.
 
 ## Microphone Permissions on Windows 11
 
